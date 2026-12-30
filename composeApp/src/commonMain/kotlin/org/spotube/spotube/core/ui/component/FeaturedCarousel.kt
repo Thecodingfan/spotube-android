@@ -21,6 +21,8 @@ package org.spotube.spotube.core.ui.component
 import org.spotube.spotube.core.ui.theming.engine.AppComponents
 import org.spotube.spotube.core.ui.theming.engine.AppState
 import org.spotube.spotube.core.ui.theming.engine.ContentSlots
+import org.spotube.spotube.getPlatform
+import org.spotube.spotube.useReducedGraphicsEffects
 import org.spotube.spotube.core.ui.theming.AppIcon
 import org.spotube.millennium.composables.MillenniumIconButton
 import org.spotube.millennium.composables.MillenniumIconButtonStyle
@@ -160,6 +162,7 @@ private fun FeaturedCarouselCard(
     val navigationCommands = koinInject<NavigationCommands>()
     val audioPlayerQueue = koinInject<AudioPlayerQueue>()
 
+    val reducedGraphicsEffects = remember { getPlatform().useReducedGraphicsEffects() }
     val hazeState = rememberHazeState()
     val look = AppComponents.slot(ContentSlots.FeaturedCarousel)[AppState.Default]
 
@@ -212,7 +215,7 @@ private fun FeaturedCarouselCard(
                 }
             }
             .aspectRatio(1f)
-            .hazeSource(hazeState)) {
+            .then(if (reducedGraphicsEffects) Modifier else Modifier.hazeSource(hazeState))) {
         AsyncImage(
             model = thumbnail,
             contentDescription = title,
@@ -265,17 +268,28 @@ private fun FeaturedCarouselCard(
 
             Box(Modifier.size(look.buttonSize)) {
                 // After the fade, remove the effect so Haze can release the off-center artwork capture.
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = isCentered,
-                    enter = fadeIn(tween(look.fadeMillis)),
-                    exit = fadeOut(tween(look.fadeMillis))
-                ) {
-                    val buttonBlurStyle = remember(look.buttonBlur, look.buttonGlassTint) {
-                        HazeBlurStyle {
-                            blurRadius(look.buttonBlur)
-                            colorEffects(listOf(HazeColorEffect.tint(look.buttonGlassTint)))
-                        }
+                if (reducedGraphicsEffects) {
+                    if (isCentered) {
+                        FeaturedPlayButton(
+                            item = item,
+                            audioPlayerQueue = audioPlayerQueue,
+                            navigationCommands = navigationCommands,
+                            enabled = isCentered,
+                            modifier = Modifier.clip(CircleShape).background(Color.Black)
+                        )
                     }
+                } else {
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = isCentered,
+                        enter = fadeIn(tween(look.fadeMillis)),
+                        exit = fadeOut(tween(look.fadeMillis))
+                    ) {
+                        val buttonBlurStyle = remember(look.buttonBlur, look.buttonGlassTint) {
+                            HazeBlurStyle {
+                                blurRadius(look.buttonBlur)
+                                colorEffects(listOf(HazeColorEffect.tint(look.buttonGlassTint)))
+                            }
+                        }
                     FeaturedPlayButton(
                         item = item,
                         audioPlayerQueue = audioPlayerQueue,
@@ -286,6 +300,7 @@ private fun FeaturedCarouselCard(
                             style = buttonBlurStyle
                         )
                     )
+                    }
                 }
             }
 

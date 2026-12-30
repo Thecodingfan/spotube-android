@@ -43,3 +43,5 @@ fun Platform.isMobile(): Boolean {
     return type == PlatformType.Android ||
             type == PlatformType.IOS
 }
+
+fun Platform.useReducedGraphicsEffects(): Boolean = type == PlatformType.Android

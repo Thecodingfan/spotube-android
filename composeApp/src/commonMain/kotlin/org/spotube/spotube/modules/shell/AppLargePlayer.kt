@@ -76,6 +76,8 @@ import org.spotube.spotube.core.navigation.Routes
 import org.spotube.spotube.core.ui.theming.engine.AppComponents
 import org.spotube.spotube.core.ui.theming.engine.AppState
 import org.spotube.spotube.core.ui.theming.engine.PlayersSlots
+import org.spotube.spotube.getPlatform
+import org.spotube.spotube.useReducedGraphicsEffects
 import org.spotube.spotube.modules.downloads.DownloadProgressIcon
 import org.spotube.spotube.modules.downloads.DownloadsViewModel
 import org.spotube.spotube.resources.iconsax.Iconsax
@@ -206,37 +208,41 @@ fun AppLargePlayer(
         scope.launch { audioPlayer.loop(playerUiState.loopState.next()) }
     }
 
-    // A translucent tint (not near-opaque) so the blurred art behind still reads through, and
-    // the material's watery caustics sit on top of it.
     val root = AppComponents.slot(PlayersSlots.LargePlayerRoot)[AppState.Default]
     val art = AppComponents.slot(PlayersSlots.LargePlayerArtwork)[AppState.Default]
     val info = AppComponents.slot(PlayersSlots.LargePlayerInfo)[AppState.Default]
     val transport = AppComponents.slot(PlayersSlots.LargePlayerTransport)[AppState.Default]
     val surfaceTint = root.tint
+    val reducedGraphicsEffects = remember { getPlatform().useReducedGraphicsEffects() }
 
     Column(
         modifier = modifier
             .windowInsetsPadding(WindowInsets.navigationBars)
     ) {
         MillenniumSeparator(modifier = Modifier.fillMaxWidth())
-        val playerBlurStyle = remember(root.blurRadius, surfaceTint) {
-            HazeBlurStyle {
-                blurRadius(root.blurRadius)
-                colorEffects(listOf(HazeColorEffect.tint(surfaceTint)))
-            }
-        }
         Box(Modifier.fillMaxWidth()) {
-            // The dock is laid out below the page, so its backdrop only needs the app
-            // background. Capturing the sibling page kept a second record of the whole viewport.
-            Box(Modifier.matchParentSize()
-                .hazeBlur(
-                    input = HazeInput.Content,
-                    style = playerBlurStyle,
-                    // Broad, tinted blur does not need a near-full-resolution capture.
-                    performanceMode = if (root.blurRadius >= 16.dp) HazePerformanceMode.Performance else null,
+            if (reducedGraphicsEffects) {
+                Box(
+                    Modifier.matchParentSize()
+                        .background(surfaceTint.copy(alpha = 1f))
                 )
-                .appBackground())
-            Row(
+            } else {
+                val playerBlurStyle = remember(root.blurRadius, surfaceTint) {
+                    HazeBlurStyle {
+                        blurRadius(root.blurRadius)
+                        colorEffects(listOf(HazeColorEffect.tint(surfaceTint)))
+                    }
+                }
+                // The dock is laid out below the page, so its backdrop only needs the app background.
+                Box(Modifier.matchParentSize()
+                    .hazeBlur(
+                        input = HazeInput.Content,
+                        style = playerBlurStyle,
+                        performanceMode = if (root.blurRadius >= 16.dp) HazePerformanceMode.Performance else null,
+                    )
+                    .appBackground())
+            }
+        Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(root.contentPadding),

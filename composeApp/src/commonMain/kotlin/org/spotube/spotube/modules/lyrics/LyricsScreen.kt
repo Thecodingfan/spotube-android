@@ -73,6 +73,8 @@ import org.spotube.spotube.core.ui.component.ApplicationMainBar
 import org.spotube.spotube.core.ui.theming.AppIcon
 import org.spotube.spotube.core.ui.theming.AppTheme
 import org.spotube.spotube.core.ui.theming.appPanelBrush
+import org.spotube.spotube.getPlatform
+import org.spotube.spotube.useReducedGraphicsEffects
 import org.spotube.spotube.resources.iconsax.Iconsax
 import org.spotube.spotube.resources.iconsax.IconsaxArrowDown4
 import org.spotube.spotube.resources.iconsax.IconsaxSetting2
@@ -89,6 +91,7 @@ fun LyricsScreen(
     onClose: (() -> Unit)? = null) {
     val uiState by viewModel.uiState.collectAsState()
     val colors = MillenniumTheme.colors
+    val reducedGraphicsEffects = remember { getPlatform().useReducedGraphicsEffects() }
     var showOptions by remember { mutableStateOf(false) }
     val backState = rememberNavigationEventState(currentInfo = NavigationEventInfo.None)
     NavigationBackHandler(
@@ -121,7 +124,7 @@ fun LyricsScreen(
             )
     ) {
         val isWide = maxWidth >= 840.dp
-        if (uiState.settings.dynamicBackground) {
+        if (uiState.settings.dynamicBackground && !reducedGraphicsEffects) {
             CoverBackground(uiState.coverUrl, colors.background, Modifier.matchParentSize())
         }
 

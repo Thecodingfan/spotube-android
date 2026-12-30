@@ -103,6 +103,8 @@ import org.spotube.millennium.composables.MillenniumButton
 import org.spotube.millennium.theme.MillenniumTheme
 import org.spotube.plugin_interfaces.plugin_apis.lyrics.LyricsAttribution
 import org.spotube.spotube.core.ui.theming.AppTheme
+import org.spotube.spotube.getPlatform
+import org.spotube.spotube.useReducedGraphicsEffects
 import org.spotube.spotube.modules.settings.LyricsSettings
 import spotube.composeapp.generated.resources.Res
 import spotube.composeapp.generated.resources.lyrics_credit_provider
@@ -145,6 +147,7 @@ private data class LyricsEffects(
     val springs: Boolean = true,
     val backgroundVocals: Boolean = true,
     val centered: Boolean = false,
+    val reducedGraphicsEffects: Boolean = false,
 )
 
 /** Style bundle shared by every line, computed once per size change. */
@@ -173,6 +176,7 @@ fun LyricsView(
     val listState = rememberLazyListState()
     val textColor = MillenniumTheme.colors.text
     val density = LocalDensity.current
+    val reducedGraphicsEffects = remember { getPlatform().useReducedGraphicsEffects() }
 
     var autoScroll by remember { mutableStateOf(true) }
     var lastUserScroll by remember { mutableLongStateOf(0L) }
@@ -215,13 +219,14 @@ fun LyricsView(
         val fadeEdge = maxHeight * 0.14f
         val topPadding = if (hasSynced) maxHeight * 0.3f else fadeEdge
         val bottomPadding = if (hasSynced) maxHeight * 0.6f else maxOf(48.dp, fadeEdge)
-        val effects = remember(settings) {
+        val effects = remember(settings, reducedGraphicsEffects) {
             LyricsEffects(
-                glow = settings.glow,
-                letters = settings.letterEmphasis,
-                springs = settings.springAnimations,
+                glow = settings.glow && !reducedGraphicsEffects,
+                letters = settings.letterEmphasis && !reducedGraphicsEffects,
+                springs = settings.springAnimations && !reducedGraphicsEffects,
                 backgroundVocals = settings.showBackgroundVocals,
-                centered = settings.centerAligned
+                centered = settings.centerAligned,
+                reducedGraphicsEffects = reducedGraphicsEffects,
             )
         }
 
@@ -256,7 +261,8 @@ fun LyricsView(
                         visible = index in activeIndices && settings.interludeDots,
                         time = time,
                         styles = styles,
-                        color = textColor
+                        color = textColor,
+                        glow = !reducedGraphicsEffects
                     )
 
                     is LyricsViewLine.Vocal -> {
@@ -273,7 +279,11 @@ fun LyricsView(
                             time = time,
                             styles = styles,
                             color = textColor,
-                            blurDp = if (settings.blurInactiveLines && !live && !userScrolling) lineBlurDp(distance) else 0f,
+                            blurDp = if (!reducedGraphicsEffects && settings.blurInactiveLines && !live && !userScrolling) {
+                                lineBlurDp(distance)
+                            } else {
+                                0f
+                            },
                             showRomanized = settings.showRomanization,
                             effects = effects,
                             onClick = {
@@ -422,17 +432,50 @@ private fun VocalLine(
         LinePhase.Sung -> SUNG_LINE_ALPHA
         LinePhase.Upcoming -> UPCOMING_LINE_ALPHA
     }
-    val alpha by animateFloatAsState(if (hovered) 1f else targetAlpha, tween(200, easing = LineEasing))
-    val blur by animateFloatAsState(if (hovered) 0f else blurDp, tween(300))
-    val lineScale by animateFloatAsState(
-        if (phase == LinePhase.Active && !line.isWordSynced) 1.05f else 1f,
-        tween(200, easing = CubicBezierEasing(0.37f, 0f, 0.63f, 1f))
-    )
+    val alpha = if (effects.reducedGraphicsEffects) {
+        1f
+    } else {
+        animateFloatAsState(if (hovered) 1f else targetAlpha, tween(200, easing = LineEasing)).value
+    }
+    val blur = if (effects.reducedGraphicsEffects) {
+        0f
+    } else {
+        animateFloatAsState(if (hovered) 0f else blurDp, tween(300)).value
+    }
+    val lineScale = if (effects.reducedGraphicsEffects) {
+        1f
+    } else {
+        animateFloatAsState(
+            if (phase == LinePhase.Active && !line.isWordSynced) 1.05f else 1f,
+            tween(200, easing = CubicBezierEasing(0.37f, 0f, 0.63f, 1f))
+        ).value
+    }
     val density = LocalDensity.current
     val endSide = line.oppositeAligned xor line.rtl
     val centered = effects.centered && !line.oppositeAligned
     val live = phase == LinePhase.Active
     val restingFill = if (phase == LinePhase.Sung) 1f else -0.2f
+    val lineStyles = if (effects.reducedGraphicsEffects) {
+        styles.copy(
+            main = styles.main.copy(color = styles.main.color.copy(alpha = styles.main.color.alpha * targetAlpha)),
+            background = styles.background.copy(color = styles.background.color.copy(alpha = styles.background.color.alpha * targetAlpha)),
+            romanized = styles.romanized.copy(color = styles.romanized.color.copy(alpha = styles.romanized.color.alpha * targetAlpha)),
+        )
+    } else {
+        styles
+    }
+    val lineLayer = if (effects.reducedGraphicsEffects) {
+        Modifier
+    } else {
+        Modifier.graphicsLayer {
+            this.alpha = alpha
+            scaleX = lineScale
+            scaleY = lineScale
+            transformOrigin = TransformOrigin(if (centered) 0.5f else if (endSide) 1f else 0f, 0.5f)
+            val radius = with(density) { blur.dp.toPx() }
+            renderEffect = if (radius > 0.5f) BlurEffect(radius, radius, TileMode.Decal) else null
+        }
+    }
 
     CompositionLocalProvider(LocalLayoutDirection provides if (line.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
         Column(
@@ -442,14 +485,7 @@ private fun VocalLine(
                     start = if (line.oppositeAligned) 48.dp else if (centered) 24.dp else 0.dp,
                     end = if (line.oppositeAligned) 0.dp else if (centered) 24.dp else 48.dp
                 )
-                .graphicsLayer {
-                    this.alpha = alpha
-                    scaleX = lineScale
-                    scaleY = lineScale
-                    transformOrigin = TransformOrigin(if (centered) 0.5f else if (endSide) 1f else 0f, 0.5f)
-                    val radius = with(density) { blur.dp.toPx() }
-                    renderEffect = if (radius > 0.5f) BlurEffect(radius, radius, TileMode.Decal) else null
-                }
+                .then(lineLayer)
                 .clip(RoundedCornerShape(16.dp))
                 .background(if (hovered) color.copy(alpha = 0.06f) else Color.Transparent)
                 .hoverable(interaction)
@@ -470,8 +506,8 @@ private fun VocalLine(
             if (line.isWordSynced) {
                 WordFlow(
                     words = line.words,
-                    style = styles.main,
-                    styles = styles,
+                    style = lineStyles.main,
+                    styles = lineStyles,
                     time = time.takeIf { live },
                     restingFill = restingFill,
                     lit = LIT_ALPHA,
@@ -489,8 +525,8 @@ private fun VocalLine(
                     end = line.end,
                     time = time.takeIf { live },
                     restingFill = restingFill,
-                    style = styles.main,
-                    styles = styles,
+                    style = lineStyles.main,
+                    styles = lineStyles,
                     textAlign = textAlign,
                     glow = effects.glow
                 )
@@ -498,8 +534,8 @@ private fun VocalLine(
             if (effects.backgroundVocals && line.background.isNotEmpty()) {
                 WordFlow(
                     words = line.background,
-                    style = styles.background,
-                    styles = styles,
+                    style = lineStyles.background,
+                    styles = lineStyles,
                     time = time.takeIf { live },
                     restingFill = restingFill,
                     lit = BG_LIT_ALPHA,
@@ -515,7 +551,7 @@ private fun VocalLine(
             if (showRomanized && line.romanized != null) {
                 Text(
                     text = line.romanized,
-                    style = styles.romanized,
+                    style = lineStyles.romanized,
                     modifier = Modifier.padding(top = 2.dp).graphicsLayer { this.alpha = 0.65f },
                     textAlign = textAlign
                 )
@@ -711,6 +747,7 @@ private fun InterludeDots(
     time: State<Long>,
     styles: LyricsTextStyles,
     color: Color,
+    glow: Boolean,
 ) {
     AnimatedVisibility(
         visible = visible,
@@ -734,30 +771,34 @@ private fun InterludeDots(
                 val dotStart = if (i == 0) line.start else line.dotEnds[i - 1]
                 val visual = { dotVisual(time.value, dotStart, dotEnd) }
                 Box {
-                    Text(
-                        "•",
-                        style = dotStyle,
-                        modifier = Modifier.graphicsLayer {
-                            val v = visual()
-                            alpha = v.glow * 0.9f
-                            scaleX = v.scale
-                            scaleY = v.scale
-                            translationY = v.liftEm * styles.emPx
-                            val radius = (4f + 6f * v.glow) * density
-                            renderEffect = if (v.glow > 0.01f) BlurEffect(radius, radius, TileMode.Decal) else null
-                        }
-                    )
-                    Text(
-                        "•",
-                        style = dotStyle.copy(color = color),
-                        modifier = Modifier.graphicsLayer {
-                            val v = visual()
-                            alpha = v.alpha
-                            scaleX = v.scale
-                            scaleY = v.scale
-                            translationY = v.liftEm * styles.emPx
-                        }
-                    )
+                    if (glow) {
+                        Text(
+                            "•",
+                            style = dotStyle,
+                            modifier = Modifier.graphicsLayer {
+                                val v = visual()
+                                alpha = v.glow * 0.9f
+                                scaleX = v.scale
+                                scaleY = v.scale
+                                translationY = v.liftEm * styles.emPx
+                                val radius = (4f + 6f * v.glow) * density
+                                renderEffect = if (v.glow > 0.01f) BlurEffect(radius, radius, TileMode.Decal) else null
+                            }
+                        )
+                        Text(
+                            "•",
+                            style = dotStyle.copy(color = color),
+                            modifier = Modifier.graphicsLayer {
+                                val v = visual()
+                                alpha = v.alpha
+                                scaleX = v.scale
+                                scaleY = v.scale
+                                translationY = v.liftEm * styles.emPx
+                            }
+                        )
+                    } else {
+                        Text("•", style = dotStyle.copy(color = color))
+                    }
                 }
             }
         }
